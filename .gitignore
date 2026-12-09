@@ -1,0 +1,3 @@
+# Local device data and generated cleanup reports may contain ROMs and saves.
+/hardware-artifacts/*
+!/hardware-artifacts/README.md
