@@ -1,0 +1,10 @@
+{
+  "background": "#181C29",
+  "panel": "#cdc8f2",
+  "muted": "#ADAEAD",
+  "text": "#ffffff",
+  "accent": "#828DF2",
+  "selected": "#DAE3F8",
+  "disabled": "#7B7D7B",
+  "warning": "#FF7573"
+}

@@ -4,6 +4,7 @@
 #include <string.h>
 #include "buttons.h"
 #include "keyboard.h"
+#include "emulator_ui_palette.h"
 #ifndef KEYBOARD_TEST
 #include "ui.h"
 #endif
@@ -67,26 +68,26 @@ keyboard_result_t keyboard_press(keyboard_t *keyboard, uint16_t pressed)
 #ifndef KEYBOARD_TEST
 void keyboard_draw(const keyboard_t *keyboard, uint16_t *canvas, const char *title, const char *subtitle, const char *notice)
 {
-    ui_rect(canvas, 0, 0, 480, 320, 0x18e5);
-    ui_text(canvas, 20, 12, title, 2, 0xffff, 36);
-    ui_text_case(canvas, 20, 36, subtitle, 1, 0xad75, 72);
-    ui_rect(canvas, 18, 54, 444, 30, 0x2968);
+    ui_rect(canvas, 0, 0, 480, 320, EMULATOR_UI_BACKGROUND);
+    ui_text(canvas, 20, 12, title, 2, EMULATOR_UI_TEXT, 36);
+    ui_text_case(canvas, 20, 36, subtitle, 1, EMULATOR_UI_MUTED, 72);
+    ui_rect(canvas, 18, 54, 444, 30, EMULATOR_UI_PANEL);
     char visible[65]; size_t length = strlen(keyboard->text), start = length > 34 ? length - 34 : 0;
     for (size_t i = start; i < length; i++) visible[i - start] = keyboard->secret && !keyboard->visible ? '*' : keyboard->text[i];
     visible[length - start] = '_'; visible[length - start + 1] = 0;
-    ui_text_case(canvas, 24, 62, visible, 2, 0xc7ee, 35);
-    ui_text(canvas, 20, 90, notice, 1, 0xc7ee, 72);
+    ui_text_case(canvas, 24, 62, visible, 2, EMULATOR_UI_ACCENT, 35);
+    ui_text(canvas, 20, 90, notice, 1, EMULATOR_UI_ACCENT, 72);
     for (unsigned row = 0; row < 6; row++) {
         unsigned width = 440 / columns[row], y = row < 4 ? 110 + row * 30 : 234 + (row - 4) * 29;
         for (unsigned col = 0; col < columns[row]; col++) {
             bool selected = keyboard->row == row && keyboard->column == col;
             char character[2]; const char *label = keyboard_key_label(keyboard, row, col, character);
             unsigned scale = row < 4 ? 2 : 1;
-            ui_rect(canvas, 20 + col * width, y, width - 3, 26, selected ? 0xc7ee : 0x2968);
+            ui_rect(canvas, 20 + col * width, y, width - 3, 26, selected ? EMULATOR_UI_ACCENT : EMULATOR_UI_PANEL);
             int x = 20 + col * width + ((int)width - 3 - (int)strlen(label) * 6 * scale) / 2;
-            ui_text_case(canvas, x, y + (row < 4 ? 6 : 9), label, scale, selected ? 0x18e5 : 0xffff, 20);
+            ui_text_case(canvas, x, y + (row < 4 ? 6 : 9), label, scale, selected ? EMULATOR_UI_BACKGROUND : EMULATOR_UI_TEXT, 20);
         }
     }
-    ui_text(canvas, 20, 302, "D-PAD MOVE / A SELECT / B BACK", 1, 0xad75, 72);
+    ui_text(canvas, 20, 302, "D-PAD MOVE / A SELECT / B BACK", 1, EMULATOR_UI_MUTED, 72);
 }
 #endif

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PocketGBA screen preview</title>
+<style>
+:root { color-scheme: dark; font: 15px/1.5 system-ui, sans-serif; background:#11141a; color:#e8edf4 }
+body { margin:0; padding:28px; }
+main { max-width:900px; margin:auto; }
+h1 { font-size:1.35rem; margin:0 0 4px }
+p { color:#aab4c2; margin:0 0 18px }
+.layout { display:grid; grid-template-columns:minmax(0,720px) 1fr; gap:22px; align-items:start }
+.screen-wrap { background:#08090b; padding:10px; border:1px solid #414958; border-radius:10px; box-shadow:0 12px 40px #0008 }
+canvas { display:block; width:100%; height:auto; image-rendering:pixelated; background:#18e5 }
+.controls { display:grid; gap:12px }
+fieldset { border:1px solid #414958; border-radius:8px; padding:12px }
+legend { color:#c7ee; padding:0 5px }
+button, select { font:inherit; color:inherit; background:#252c37; border:1px solid #4c5869; border-radius:6px; padding:7px 10px; cursor:pointer }
+button:hover { background:#343e4d }
+.row { display:flex; flex-wrap:wrap; gap:7px }
+.help { font-size:.9rem; color:#aab4c2 }
+kbd { border:1px solid #596578; background:#252c37; border-radius:4px; padding:1px 5px; color:#fff }
+@media(max-width:720px) { body{padding:14px}.layout{grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+<main>
+<h1>PocketGBA console screen preview</h1>
+<p>Local mockup of the ESP LCD (480 × 320). When opened through the local preview server, it reads the same editable palette used to generate the ESP colors.</p>
+<div class="layout">
+  <div class="screen-wrap"><canvas id="screen" width="480" height="320" aria-label="PocketGBA screen preview"></canvas></div>
+  <aside class="controls">
+    <fieldset><legend>Screen</legend><div class="row">
+      <button data-view="home">Library</button><button data-view="game">Gameplay</button><button data-view="options">Options</button><button data-view="wifi">Settings</button>
+    </div></fieldset>
+    <fieldset><legend>Sample game</legend><select id="game"><option>METROID FUSION</option><option>THE LEGEND OF ZELDA</option><option>ADVANCE WARS</option></select></fieldset>
+    <fieldset><legend>Input</legend><div class="row">
+      <button data-action="up">▲ Up</button><button data-action="down">▼ Down</button><button data-action="a">A / Enter</button><button data-action="start">Start / Options</button><button data-action="tab">Select tab</button><button data-action="back">B / Esc</button>
+    </div><p class="help">Keyboard: <kbd>↑</kbd>/<kbd>↓</kbd> move, <kbd>Enter</kbd> A, <kbd>S</kbd> Start/options, <kbd>Q</kbd> Select/tab, <kbd>Esc</kbd> back, <kbd>O</kbd> in-game Options.</p></fieldset>
+    <p id="palette-status" class="help" role="status">Start the local preview server to load the shared palette.</p>
+    <p class="help">Gameplay is a sample backdrop, not a running game. Wi-Fi screens use sample networks. Text and layout edits still need to be applied to the matching C renderer before flashing.</p>
+  </aside>
+</div>
+</main>
+<script>
+// Fallback palette. The local server replaces it with values from the shared JSON file.
+let C = { bg:0xf7bf, panel:0xe75e, muted:0xad75, white:0x18e5, lime:0x846e, selected:0xdf1f, disabled:0x7bef };
+const titles = ["METROID FUSION", "THE LEGEND OF ZELDA", "ADVANCE WARS"];
+const options = ["RESUME GAME", "SAVE STATE", "LOAD STATE", "EXIT TO LIBRARY"];
+const canvas = document.querySelector('#screen'), ctx = canvas.getContext('2d');
+let view = 'home', homeSelected = 0, homeTab = 'games', homeMenu = false, homeConfirm = false, homeMenuSelected = 0, optionSelected = 0, hasSave = true, notice = 'PAUSED / ONE STATE PER GAME';
+let wifiPage = 'settings', wifiSelected = 0, wifiMessage = '', keyboardKind = 'ssid', keyboardText = '', keyboardRow = 0, keyboardCol = 0, keyboardPage = 0, keyboardVisible = true;
+let wifiStatus = 'CONNECTED: HOME NETWORK';
+
+// 5x7 compact bitmap alphabet, matching the firmware's scale and character advance.
+const glyph = {
+ A:['01110','10001','10001','11111','10001','10001','10001'], B:['11110','10001','10001','11110','10001','10001','11110'], C:['01110','10001','10000','10000','10000','10001','01110'], D:['11110','10001','10001','10001','10001','10001','11110'], E:['11111','10000','10000','11110','10000','10000','11111'], F:['11111','10000','10000','11110','10000','10000','10000'], G:['01110','10001','10000','10111','10001','10001','01111'], H:['10001','10001','10001','11111','10001','10001','10001'], I:['11111','00100','00100','00100','00100','00100','11111'], J:['00111','00010','00010','00010','10010','10010','01100'], K:['10001','10010','10100','11000','10100','10010','10001'], L:['10000','10000','10000','10000','10000','10000','11111'], M:['10001','11011','10101','10101','10001','10001','10001'], N:['10001','11001','10101','10011','10001','10001','10001'], O:['01110','10001','10001','10001','10001','10001','01110'], P:['11110','10001','10001','11110','10000','10000','10000'], Q:['01110','10001','10001','10001','10101','10010','01101'], R:['11110','10001','10001','11110','10100','10010','10001'], S:['01111','10000','10000','01110','00001','00001','11110'], T:['11111','00100','00100','00100','00100','00100','00100'], U:['10001','10001','10001','10001','10001','10001','01110'], V:['10001','10001','10001','10001','10001','01010','00100'], W:['10001','10001','10001','10101','10101','10101','01010'], X:['10001','10001','01010','00100','01010','10001','10001'], Y:['10001','10001','01010','00100','00100','00100','00100'], Z:['11111','00001','00010','00100','01000','10000','11111'],
+ '0':['01110','10001','10011','10101','11001','10001','01110'], '1':['00100','01100','00100','00100','00100','00100','01110'], '2':['01110','10001','00001','00010','00100','01000','11111'], '3':['11110','00001','00001','01110','00001','00001','11110'], '4':['00010','00110','01010','10010','11111','00010','00010'], '5':['11111','10000','10000','11110','00001','00001','11110'], '6':['01110','10000','10000','11110','10001','10001','01110'], '7':['11111','00001','00010','00100','01000','01000','01000'], '8':['01110','10001','10001','01110','10001','10001','01110'], '9':['01110','10001','10001','01111','00001','00001','01110'],
+ ' ':['00000','00000','00000','00000','00000','00000','00000'], '.':['00000','00000','00000','00000','00000','00110','00110'], ':':['00000','00110','00110','00000','00110','00110','00000'], '/':['00001','00010','00010','00100','01000','01000','10000'], '-':['00000','00000','00000','11111','00000','00000','00000'], '%':['11001','11010','00100','01000','10110','00110','00000'], '#':['01010','11111','01010','01010','11111','01010','00000'], '[':['01110','01000','01000','01000','01000','01000','01110'], ']':['01110','00010','00010','00010','00010','00010','01110'], '+':['00000','00100','00100','11111','00100','00100','00000'], '=':['00000','11111','00000','11111','00000','00000','00000'], '?':['01110','10001','00001','00010','00100','00000','00100'], ',':['00000','00000','00000','00000','00110','00100','01000'], ';':['00000','00110','00110','00000','00110','00100','01000'], '_':['00000','00000','00000','00000','00000','00000','11111'], '*':['00000','10101','01110','11111','01110','10101','00000'], '!':['00100','00100','00100','00100','00100','00000','00100'], '(':['00010','00100','01000','01000','01000','00100','00010'], ')':['01000','00100','00010','00010','00010','00100','01000'], '&':['01100','10010','10100','01000','10101','10010','01101'], '<':['00010','00100','01000','10000','01000','00100','00010'], '>':['01000','00100','00010','00001','00010','00100','01000'], '@':['01110','10001','10111','10101','10111','10000','01110'], '"':['01010','01010','01010','00000','00000','00000','00000'], "'":['00100','00100','00000','00000','00000','00000','00000'], '\\':['10000','01000','01000','00100','00010','00010','00001']
+};
+function rgb565(n){const r=(n>>11)&31,g=(n>>5)&63,b=n&31;return `rgb(${Math.round(r*255/31)},${Math.round(g*255/63)},${Math.round(b*255/31)})`}
+async function loadPalette(){
+ const status=document.querySelector('#palette-status');
+ try{const response=await fetch('/palette.json',{cache:'no-store'});if(!response.ok)throw new Error('Palette endpoint unavailable');Object.assign(C,await response.json());status.textContent='Palette loaded from main/emulator_ui_palette.json';}
+ catch{status.textContent='Fallback palette shown. Open this page through the local preview server to load ESP colors.';}
+}
+function rect(x,y,w,h,color){ctx.fillStyle=rgb565(color);ctx.fillRect(x,y,w,h)}
+function text(x,y,value,scale,color,max=72){ctx.fillStyle=rgb565(color);for(let i=0;i<value.length&&i<max;i++){const rows=glyph[value[i].toUpperCase()]||glyph['#'];for(let r=0;r<7;r++)for(let c=0;c<5;c++)if(rows[r][c]==='1')ctx.fillRect(x+(i*6+c)*scale,y+r*scale,scale,scale)}}
+function drawHome(){
+ rect(0,0,480,320,C.bg); text(20,16,'POCKETGBA',3,C.white,20);
+ rect(264,14,84,24,homeTab==='games'?C.selected:C.panel);rect(350,14,110,24,homeTab==='saves'?C.selected:C.panel);
+ text(269,22,'GAME LIBRARY',1,homeTab==='games'?C.lime:C.muted,12);text(357,22,'SAVED GAMES',1,homeTab==='saves'?C.lime:C.muted,11);
+ text(20,51,'3 GAMES / 6.00 MIB FREE',1,C.muted,70); rect(20,67,440,4,C.panel); rect(20,67,190,4,C.lime);
+ for(let i=0;i<3;i++){const y=83+i*40,on=i===homeSelected;rect(16,y,448,35,on?C.selected:C.panel);if(on)rect(16,y,4,35,C.lime);text(27,y+11,String(i+1).padStart(2,'0'),2,on?C.lime:C.muted,2);text(66,y+7,titles[i],2,on?C.lime:C.white,31);text(66,y+24,homeTab==='games'?'16.00 MIB':'SAVED STATE',1,C.muted,30)}
+ if(homeMenu||homeConfirm){rect(16,82,448,148,C.bg);text(24,90,homeConfirm?(homeTab==='games'?'DELETE GAME?':'DELETE SAVE?'):(homeTab==='games'?'GAME OPTIONS':'SAVE OPTIONS'),2,C.white,30);text(24,112,titles[homeSelected],1,C.muted,70);const rows=homeConfirm?['KEEP IT',homeTab==='games'?'DELETE GAME':'DELETE SAVE']:homeTab==='games'?['PLAY','DELETE GAME','BACK']:['LOAD SAVE','DELETE SAVE','BACK'];for(let i=0;i<rows.length;i++){const y=(homeConfirm?140:136)+i*(homeConfirm?30:27),on=i===homeMenuSelected;rect(24,y,432,homeConfirm?26:23,on?C.selected:C.panel);text(34,y+7,rows[i],1,on?C.lime:C.white,40)}}
+ rect(0,270,480,50,C.panel);text(20,280,homeConfirm?'A CONFIRMS / B CANCELS':'READY TO PLAY',1,C.lime,72);text(20,299,homeMenu?'UP/DOWN / A SELECT / B BACK':'SELECT: SWITCH / START: OPTIONS / A: OPEN',1,C.muted,72);
+}
+function drawOptions(){
+ rect(0,0,480,320,C.bg);text(20,14,'GAME OPTIONS',3,C.white,25);text(20,46,titles[homeSelected],1,C.muted,72);text(20,66,'SAVE STORAGE: 3.50 / 4.00 MIB FREE',1,C.lime,72);
+ for(let i=0;i<options.length;i++){const y=82+i*26,on=i===optionSelected,disabled=!hasSave&&i===2;rect(16,y,448,23,on?C.selected:C.panel);if(on)rect(16,y,4,23,C.lime);text(30,y+5,options[i],2,disabled?C.disabled:on?C.lime:C.white,34)}
+ rect(0,274,480,46,C.panel);text(20,292,notice,1,C.lime,72);
+}
+function drawGame(){
+ // Decorative sample GBA-like scene to show where the Options overlay sits.
+ rect(0,0,480,320,0x10a3);rect(0,0,480,26,0x2968);text(12,8,'SAMPLE GAMEPLAY - NOT A RUNNING ROM',1,C.white,70);
+ rect(0,210,480,110,0x2528);rect(0,196,480,14,0x4d88);rect(44,132,92,64,0x7bef);rect(52,140,76,48,0x2968);rect(282,116,144,80,0xc7ee);rect(292,126,124,60,0x5a70);
+ for(let x=20;x<480;x+=40){rect(x,192,8,4,C.lime);rect(x+14,184,7,5,C.lime)}
+ rect(225,164,18,30,0xffff);rect(221,154,26,14,0xfbae);rect(215,190,12,16,0x18e5);rect(241,190,12,16,0x18e5);
+ if(view==='options')drawOptions();else{text(14,291,'PRESS O OR OPTIONS TO OPEN MENU',1,C.white,70)}
+}
+const settingsMenu=['WI-FI','AUDIO','BACK TO LIBRARY'];
+const wifiMenu=['SAVED NETWORKS','SCAN AND ADD NETWORK','ENTER NETWORK MANUALLY','SETUP HOTSPOT','FORGET A NETWORK','BACK TO SETTINGS'];
+const profiles=['HomeWiFi [PREFERRED]','Guest Network'];
+const scanned=['HomeWiFi  -42 DBM','Pocket Hotspot  -61 DBM [OPEN]','Office Wi-Fi  -73 DBM'];
+function wifiRows(){return wifiPage==='settings'?settingsMenu:wifiPage==='audio'?['AUDIO SETTINGS COMING SOON']:wifiPage==='menu'?wifiMenu:wifiPage==='scan'?['SCAN AGAIN',...scanned,'BACK']:wifiPage==='confirm'?['CANCEL / KEEP NETWORK','FORGET THIS NETWORK']:[...profiles,'BACK']}
+const keyPages=['1234567890qwertyuiopasdfghjkl;zxcvbnm,./','1234567890QWERTYUIOPASDFGHJKL:ZXCVBNM<>?','!@#$%^&*()[]{}\\|:;"\'<>?/+=_-~`1234567890'];
+const keyColumns=[10,10,10,10,5,3];
+function keyLabel(row,col){if(row<4)return keyPages[keyboardPage][row*10+col]||'';if(row===4)return ['abc','ABC','#+=','Space','Backspace'][col];return ['Hide','Cancel','OK'][col]}
+function drawKeyboard(){
+ const password=keyboardKind==='password',title=password?'WI-FI PASSWORD':'NETWORK NAME',subtitle=password?keyboardText||'HomeWiFi':'Enter a 2.4 GHz network name';
+ rect(0,0,480,320,C.bg);text(20,12,title,2,C.white,36);text(20,36,subtitle,1,C.muted,72);rect(18,54,444,30,C.panel);
+ let shown=password&&!keyboardVisible?'*'.repeat(keyboardText.length):keyboardText;shown=shown.slice(-34)+'_';text(24,62,shown,2,C.lime,35);
+ text(20,90,wifiMessage,1,C.lime,72);
+ for(let row=0;row<6;row++){const cols=keyColumns[row],width=Math.floor(440/cols),y=row<4?110+row*30:234+(row-4)*29;for(let col=0;col<cols;col++){const x=20+col*width,selected=keyboardRow===row&&keyboardCol===col,label=keyLabel(row,col);rect(x,y,width-3,26,selected?C.lime:C.panel);const scale=row<4?2:1,tw=label.length*6*scale; text(x+Math.floor((width-3-tw)/2),y+(row<4?6:9),label,scale,selected?C.bg:C.white,20)}}
+ text(20,302,'D-PAD MOVE / A SELECT / B BACK',1,C.muted,72);
+}
+function drawWifi(){
+ if(wifiPage==='ssid'||wifiPage==='password'){drawKeyboard();return}
+ rect(0,0,480,320,C.bg);
+ const isSettings=wifiPage==='settings',isAudio=wifiPage==='audio';
+ text(20,14,isSettings?'SETTINGS':isAudio?'SETTINGS / AUDIO':'SETTINGS / WI-FI',3,C.white,36);
+ if(isSettings)text(20,51,'DEVICE OPTIONS',1,C.muted,72);
+ else if(isAudio)text(20,51,'AUDIO CONTROLS WILL BE ADDED HERE',1,C.muted,72);
+ else{text(20,42,wifiStatus,1,C.lime,72);text(20,58,'WEB: HTTP://192.168.1.42  /  HOME NETWORK / 2.4 GHZ',1,C.muted,76)}
+ const rows=wifiRows();
+ for(let i=0;i<rows.length;i++){const y=82+i*26,on=i===wifiSelected;rect(16,y,448,23,on?C.selected:C.panel);if(on)rect(16,y,4,23,C.lime);text(30,y+5,rows[i],2,on?C.lime:C.white,34)}
+ rect(0,274,480,46,C.panel);text(20,282,wifiMessage||'CHOOSE A SETTING',1,C.lime,72);text(20,302,'UP/DOWN MOVE / A SELECT / B BACK',1,C.muted,72);
+}
+function draw(){if(view==='home')drawHome();else if(view==='wifi')drawWifi();else drawGame()}
+function wifiAct(a){
+ if(wifiPage==='ssid'||wifiPage==='password'){
+  if(a==='back'){wifiPage='menu';wifiSelected=0;keyboardText='';wifiMessage=''}
+  else if(a==='up'||a==='down'){const old=keyColumns[keyboardRow],next=(keyboardRow+(a==='up'?5:1))%6;keyboardCol=Math.floor(((2*keyboardCol+1)*keyColumns[next])/(2*old));keyboardRow=next;keyboardCol=Math.min(keyboardCol,keyColumns[next]-1)}
+  else if(a==='left')keyboardCol=(keyboardCol+keyColumns[keyboardRow]-1)%keyColumns[keyboardRow];else if(a==='right')keyboardCol=(keyboardCol+1)%keyColumns[keyboardRow];
+  else if(a==='a'||a==='select'){const label=keyLabel(keyboardRow,keyboardCol);if(keyboardRow<4)keyboardText+=label;else if(keyboardRow===4){if(keyboardCol<3)keyboardPage=keyboardCol;else if(keyboardCol===3)keyboardText+=' ';else keyboardText=keyboardText.slice(0,-1)}else if(keyboardCol===0)keyboardVisible=!keyboardVisible;else if(keyboardCol===1){wifiPage='menu';keyboardText='';wifiMessage=''}else if(keyboardKind==='ssid'){if(!keyboardText)wifiMessage='ENTER A NETWORK NAME FIRST';else{wifiKindPassword();}}
+  else{wifiStatus='CONNECTING: '+keyboardText;wifiMessage='REQUESTED / WATCH CONNECTION STATUS';wifiPage='menu';wifiSelected=0;keyboardText=''}}
+  return;
+ }
+ if(a==='back'||a==='options'){
+  if(wifiPage==='settings')view='home';
+  else if(wifiPage==='audio'||wifiPage==='menu'){wifiPage='settings';wifiSelected=0}
+  else{wifiPage='menu';wifiSelected=0}
+  return;
+ }
+ const rows=wifiRows();
+ if(a==='up')wifiSelected=(wifiSelected+rows.length-1)%rows.length;else if(a==='down')wifiSelected=(wifiSelected+1)%rows.length;else if(a==='a'||a==='select'){
+  if(wifiPage==='settings'){if(wifiSelected===0)wifiPage='menu';else if(wifiSelected===1)wifiPage='audio';else view='home';wifiSelected=0}
+  else if(wifiPage==='audio'){}
+  else if(wifiPage==='menu'){if(wifiSelected===0)wifiPage='saved';else if(wifiSelected===1){wifiPage='scan';wifiMessage='SCAN REQUESTED'}else if(wifiSelected===2){wifiPage='ssid';keyboardKind='ssid';keyboardText='';keyboardRow=0;keyboardCol=0;keyboardPage=0;wifiMessage=''}else if(wifiSelected===3)wifiMessage='SETUP HOTSPOT REQUESTED';else if(wifiSelected===4)wifiPage='forget';else{wifiPage='settings';wifiSelected=0}if(wifiPage!=='settings')wifiSelected=0}
+  else if(wifiPage==='saved'){if(wifiSelected===rows.length-1){wifiPage='menu';wifiSelected=0}else{wifiStatus='CONNECTING: HOME NETWORK';wifiMessage='REQUESTED / WATCH CONNECTION STATUS'}}
+  else if(wifiPage==='scan'){if(wifiSelected===0)wifiMessage='SCAN REQUESTED';else if(wifiSelected===rows.length-1){wifiPage='menu';wifiSelected=0}else{keyboardKind='password';keyboardText='';keyboardRow=0;keyboardCol=0;keyboardPage=0;wifiPage='password'}}
+  else if(wifiPage==='forget'){if(wifiSelected===rows.length-1){wifiPage='menu';wifiSelected=0}else{wifiPage='confirm';wifiSelected=0;wifiMessage='FORGET NETWORK? GAMES AND SAVES STAY'}}
+  else if(wifiPage==='confirm'){wifiMessage=wifiSelected?'NETWORK FORGOTTEN / SAVES KEPT':'CANCELLED / NETWORK KEPT';wifiPage='menu';wifiSelected=0}
+ }
+}
+function wifiKindPassword(){keyboardKind='password';keyboardText='';keyboardRow=0;keyboardCol=0;keyboardPage=0;wifiPage='password'}
+function homeActivate(){if(homeConfirm){if(homeMenuSelected===1){if(homeTab==='saves')hasSave=false;notice=homeTab==='games'?'GAME DELETED':'SAVE DELETED';homeMenu=false;homeConfirm=false;homeMenuSelected=0}else{homeConfirm=false;homeMenu=true;homeMenuSelected=1}}else if(homeMenu){if(homeMenuSelected===0){if(homeTab==='games'){view='game';notice='PAUSED / ONE STATE PER GAME'}else{view='game';notice='STATE LOADED / RESUME WHEN READY'}homeMenu=false}else if(homeMenuSelected===1){homeConfirm=true;homeMenuSelected=0}else{homeMenu=false;homeMenuSelected=0}}else if(homeTab==='games'){view='game';notice='PAUSED / ONE STATE PER GAME'}else{view='game';notice='STATE LOADED / RESUME WHEN READY'}}
+function act(a){if(view==='wifi'){wifiAct(a)}else if(view==='game'&&a==='back'){view='game'}else if(view==='game'&&a==='options'){view='options'}else if(view==='options'){if(a==='up')optionSelected=(optionSelected+3)%4;else if(a==='down')optionSelected=(optionSelected+1)%4;else if(a==='back'){view='game';notice='PAUSED / ONE STATE PER GAME'}else if(a==='a'||a==='start'){if(optionSelected===0){view='game';notice='PAUSED / ONE STATE PER GAME'}else if(optionSelected===1){hasSave=true;notice='STATE SAVED / RESUME WHEN READY'}else if(optionSelected===2){notice=hasSave?'STATE LOADED / RESUME WHEN READY':'NO SAVED STATE'}else notice='RETURN TO LIBRARY ON DEVICE'}}else if(view==='home'){if(a==='up'||a==='down'){const n=homeConfirm?2:homeMenu?3:titles.length;if(homeConfirm||homeMenu)homeMenuSelected=(homeMenuSelected+(a==='up'?n-1:1))%n;else homeSelected=(homeSelected+(a==='up'?n-1:1))%n}else if(a==='tab'&&!homeMenu&&!homeConfirm){homeTab=homeTab==='games'?'saves':'games';homeSelected=0}else if(a==='back'){if(homeConfirm){homeConfirm=false;homeMenu=true;homeMenuSelected=1}else if(homeMenu)homeMenu=false}else if(a==='start'){if(homeMenu||homeConfirm)homeActivate();else{homeMenu=true;homeMenuSelected=0}}else if(a==='a')homeActivate()}draw()}
+document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{view=b.dataset.view;if(view==='wifi'){wifiPage='settings';wifiSelected=0}draw()}));
+document.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('click',()=>act(b.dataset.action)));
+canvas.addEventListener('click',e=>{
+ const bounds=canvas.getBoundingClientRect(),x=(e.clientX-bounds.left)*canvas.width/bounds.width,y=(e.clientY-bounds.top)*canvas.height/bounds.height;
+ if(view==='home'&&!homeMenu&&!homeConfirm&&y>=14&&y<38){
+  if(x>=264&&x<348)homeTab='games';else if(x>=350&&x<460)homeTab='saves';else return;
+  homeSelected=0;draw();return;
+ }
+ if(view!=='wifi')return;
+ if(wifiPage==='ssid'||wifiPage==='password'){
+  let row=-1;if(y>=110&&y<230)row=Math.floor((y-110)/30);else if(y>=234&&y<260)row=4;else if(y>=263&&y<289)row=5;
+  if(row<0)return;const width=440/keyColumns[row],col=Math.floor((x-20)/width);if(x<20||col<0||col>=keyColumns[row])return;
+  keyboardRow=row;keyboardCol=col;act('a');return;
+ }
+ const row=Math.floor((y-82)/26),rows=wifiRows();if(y<82||row<0||row>=rows.length)return;
+ wifiSelected=row;act('a');
+});
+document.querySelector('#game').addEventListener('change',e=>{titles[homeSelected]=e.target.value;draw()});
+window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();const map={arrowup:'up',w:'up',arrowdown:'down',s:'start',arrowleft:'left',arrowright:'right',enter:'a',a:'a',q:'tab',escape:'back',b:'back'};if(k==='o'){act('options');e.preventDefault()}else if(map[k]){act(map[k]);e.preventDefault()}});
+loadPalette().finally(draw);
+</script>
+</body>
+</html>

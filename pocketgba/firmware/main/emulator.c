@@ -19,6 +19,7 @@
 #include "console.h"
 #include "buttons.h"
 #include "ui.h"
+#include "emulator_ui_palette.h"
 #include "rom.h"
 #include "progress.h"
 #include "esp_rom_crc.h"
@@ -66,16 +67,17 @@ static int16_t input_cb(unsigned port, unsigned device, unsigned index, unsigned
 _Static_assert(SNAPSHOT_SIZE <= MENU_CANVAS_OFFSET, "Snapshot overlaps menu canvas");
 _Static_assert(MENU_CANVAS_OFFSET + LCD_WIDTH * LCD_HEIGHT * 2 <= 1024 * 1024, "Menu exceeds borrowed cache");
 static unsigned serial_button_frames;
-static bool paused, delete_confirm;
+static bool paused;
+static bool boot_load_state;
 static uint8_t *menu_scratch;
 static unsigned menu_selected;
 static char menu_notice[80] = "PAUSED";
 static uint32_t battery_crc;
 static progress_key_t game_key;
 static esp_err_t save_storage_error;
-static const char *menu_items[] = {"RESUME GAME", "SAVE STATE", "LOAD STATE", "SAVE AND EXIT", "EXIT TO LIBRARY", "DELETE SAVED STATE"};
+static const char *menu_items[] = {"RESUME GAME", "SAVE STATE", "LOAD STATE", "EXIT TO LIBRARY"};
 typedef enum { ACTION_NONE, ACTION_MENU, ACTION_UP, ACTION_DOWN, ACTION_SELECT,
-    ACTION_RESUME, ACTION_SAVE, ACTION_LOAD, ACTION_SAVE_EXIT, ACTION_EXIT, ACTION_DELETE, ACTION_BACK } menu_action_t;
+    ACTION_RESUME, ACTION_SAVE, ACTION_LOAD, ACTION_EXIT, ACTION_BACK } menu_action_t;
 static menu_action_t menu_action;
 
 static void print_status(const char *label, const uint16_t *screen)
@@ -89,24 +91,22 @@ static void print_status(const char *label, const uint16_t *screen)
 static void render_options(void)
 {
     uint16_t *canvas = (uint16_t *)(menu_scratch + MENU_CANVAS_OFFSET);
-    ui_rect(canvas, 0, 0, 480, 320, 0x18e5);
-    ui_text(canvas, 20, 14, "GAME OPTIONS", 3, 0xffff, 25);
-    ui_text(canvas, 20, 46, rom_get_info()->name, 1, 0xad75, 72);
+    ui_rect(canvas, 0, 0, 480, 320, EMULATOR_UI_BACKGROUND);
+    ui_text(canvas, 20, 14, "GAME OPTIONS", 3, EMULATOR_UI_TEXT, 25);
+    ui_text(canvas, 20, 46, rom_get_info()->name, 1, EMULATOR_UI_MUTED, 72);
     progress_space_t space; progress_space(&space);
     char line[80];
     snprintf(line, sizeof(line), "SAVE STORAGE: %.2f / %.2f MIB FREE", space.free / 1048576.0, space.capacity / 1048576.0);
-    ui_text(canvas, 20, 66, line, 1, 0xc7ee, 72);
+    ui_text(canvas, 20, 66, line, 1, EMULATOR_UI_ACCENT, 72);
     for (unsigned i = 0; i < sizeof(menu_items) / sizeof(menu_items[0]); i++) {
         bool selected = i == menu_selected;
-        ui_rect(canvas, 16, 82 + i * 26, 448, 23, selected ? 0x5a70 : 0x2968);
-        if (selected) ui_rect(canvas, 16, 82 + i * 26, 4, 23, 0xc7ee);
-        bool disabled = (i == 2 || i == 5) && !progress_exists(game_key, PROGRESS_STATE);
-        ui_text(canvas, 30, 87 + i * 26, menu_items[i], 2, disabled ? 0x7bef : selected ? 0xc7ee : 0xffff, 34);
+        ui_rect(canvas, 16, 82 + i * 26, 448, 23, selected ? EMULATOR_UI_SELECTED : EMULATOR_UI_PANEL);
+        if (selected) ui_rect(canvas, 16, 82 + i * 26, 4, 23, EMULATOR_UI_ACCENT);
+        bool disabled = i == 2 && !progress_exists(game_key, PROGRESS_STATE);
+        ui_text(canvas, 30, 87 + i * 26, menu_items[i], 2, disabled ? EMULATOR_UI_DISABLED : selected ? EMULATOR_UI_ACCENT : EMULATOR_UI_TEXT, 34);
     }
-    ui_text(canvas, 20, 245, menu_notice, 1, 0xc7ee, 72);
-    ui_rect(canvas, 0, 274, 480, 46, 0x2968);
-    ui_text(canvas, 20, 283, "UP/DOWN MOVE / A SELECT / B BACK / CENTER RESUME", 1, 0xffff, 72);
-    ui_text(canvas, 20, 302, "SERIAL: W/S + ENTER MOVE / ENTER SELECT", 1, 0xad75, 72);
+    ui_rect(canvas, 0, 274, 480, 46, EMULATOR_UI_PANEL);
+    ui_text(canvas, 20, 292, menu_notice, 1, EMULATOR_UI_ACCENT, 72);
     display_draw_ui(canvas);
     printf("OPTIONS: selected=%u %s; state=%s; %s\n", menu_selected + 1, menu_items[menu_selected],
         progress_exists(game_key, PROGRESS_STATE) ? "saved" : "none", menu_notice);
@@ -120,7 +120,7 @@ static bool pause_game(void)
     if (!menu_scratch) { display_resume(); printf("Cannot open options: no cache scratch buffer.\n"); return false; }
     paused = true; physical_buttons = serial_buttons = serial_button_frames = 0;
     buttons_block_held();
-    menu_selected = 0; delete_confirm = false;
+    menu_selected = 0;
     snprintf(menu_notice, sizeof(menu_notice), save_storage_error == ESP_OK ? "PAUSED / ONE STATE PER GAME" : "SAVE STORAGE UNAVAILABLE / CHECK SERIAL");
     render_options();
     return true;
@@ -166,18 +166,25 @@ static esp_err_t save_snapshot(const uint16_t *screen)
     }
     return err;
 }
+static esp_err_t apply_snapshot(const uint8_t *snapshot, uint16_t *screen)
+{
+    if (!gba_load_state((void *)snapshot)) {
+        printf("Core rejected saved state; game was not resumed.\n");
+        return ESP_ERR_INVALID_SIZE;
+    }
+    memcpy(gamepak_backup, snapshot + SNAPSHOT_BACKUP_OFFSET, sizeof(gamepak_backup));
+    memcpy(screen, snapshot + SNAPSHOT_FRAME_OFFSET, 240 * 160 * 2);
+    print_status("STATE_LOADED", screen);
+    return ESP_OK;
+}
 static esp_err_t load_snapshot(uint16_t *screen)
 {
     snprintf(menu_notice, sizeof(menu_notice), "LOADING SAVED PROGRESS"); render_options();
     esp_err_t err = progress_get(game_key, PROGRESS_STATE, SNAPSHOT_SCHEMA, menu_scratch, SNAPSHOT_SIZE);
     if (err != ESP_OK) return err; /* Never apply a partial or corrupt read. */
-    if (!gba_load_state(menu_scratch)) {
-        printf("Core rejected state; restarting safely to library.\n"); esp_restart();
-    }
-    memcpy(gamepak_backup, menu_scratch + SNAPSHOT_BACKUP_OFFSET, sizeof(gamepak_backup));
-    memcpy(screen, menu_scratch + SNAPSHOT_FRAME_OFFSET, 240 * 160 * 2);
-    print_status("STATE_LOADED", screen);
-    return ESP_OK;
+    err = apply_snapshot(menu_scratch, screen);
+    if (err != ESP_OK) { printf("Core rejected state; restarting safely to library.\n"); esp_restart(); }
+    return err;
 }
 static void navigate_buttons(uint16_t pressed)
 {
@@ -197,9 +204,7 @@ static void game_command(const char *line)
     else if (!strcmp(line, "resume")) menu_action = ACTION_RESUME;
     else if (!strcmp(line, "save")) menu_action = ACTION_SAVE;
     else if (!strcmp(line, "load")) menu_action = ACTION_LOAD;
-    else if (!strcmp(line, "saveexit")) menu_action = ACTION_SAVE_EXIT;
     else if (!strcmp(line, "exit")) menu_action = ACTION_EXIT;
-    else if (!strcmp(line, "delete-state")) menu_action = ACTION_DELETE;
     else if (paused && (!strcmp(line, "w") || !strcmp(line, "up"))) menu_action = ACTION_UP;
     else if (paused && (!strcmp(line, "s") || !strcmp(line, "down"))) menu_action = ACTION_DOWN;
     else if (paused && !*line) menu_action = ACTION_SELECT;
@@ -221,7 +226,7 @@ static void game_command(const char *line)
             (unsigned)read_ioreg(REG_P1) & 0x3ff, (unsigned)serial_buttons, (unsigned)physical_buttons);
     } else if (!strcmp(line, "status")) {
         print_status(paused ? "PAUSED_STATUS" : "GAME_STATUS", gba_screen_pixels);
-    } else printf("Game commands: menu, resume, save, load, saveexit, exit, status, keys, press BUTTON (all + Enter).\n");
+    } else printf("Game commands: menu, resume, save, load, exit, status, keys, press BUTTON (all + Enter).\n");
 }
 static void apply_action(uint16_t *screen)
 {
@@ -229,45 +234,32 @@ static void apply_action(uint16_t *screen)
     if (action == ACTION_NONE) return;
     if (action == ACTION_BACK) {
         if (!paused) return;
-        if (delete_confirm) {
-            delete_confirm = false;
-            snprintf(menu_notice, sizeof(menu_notice), "DELETE CANCELED / STATE KEPT");
-            render_options(); return;
-        }
         action = ACTION_RESUME;
     }
     if (action == ACTION_RESUME) { if (paused) resume_game(screen); return; }
     if (!pause_game()) return;
     if (action == ACTION_UP || action == ACTION_DOWN) {
-        menu_selected = (menu_selected + (action == ACTION_UP ? 5 : 1)) % 6;
-        if (delete_confirm) snprintf(menu_notice, sizeof(menu_notice), "DELETE CANCELED / STATE KEPT");
-        delete_confirm = false; render_options(); return;
+        menu_selected = (menu_selected + (action == ACTION_UP ? 3 : 1)) % 4;
+        render_options(); return;
     }
     if (action == ACTION_MENU) return;
     if (action == ACTION_SELECT) {
-        static const menu_action_t choices[] = {ACTION_RESUME, ACTION_SAVE, ACTION_LOAD, ACTION_SAVE_EXIT, ACTION_EXIT, ACTION_DELETE};
+        static const menu_action_t choices[] = {ACTION_RESUME, ACTION_SAVE, ACTION_LOAD, ACTION_EXIT};
         action = choices[menu_selected];
     }
     if (action == ACTION_RESUME) { resume_game(screen); return; }
     esp_err_t err = ESP_OK;
-    if (action == ACTION_DELETE && !delete_confirm) {
-        delete_confirm = true; menu_selected = 5;
-        snprintf(menu_notice, sizeof(menu_notice), "DELETE STATE? A/ENTER CONFIRMS / B/UP CANCELS"); render_options(); return;
-    }
-    delete_confirm = false;
-    if (action == ACTION_DELETE) err = progress_delete(game_key, PROGRESS_STATE);
-    if (action == ACTION_SAVE || action == ACTION_SAVE_EXIT) err = save_snapshot(screen);
+    if (action == ACTION_SAVE) err = save_snapshot(screen);
     if (action == ACTION_LOAD) err = load_snapshot(screen);
     if (action == ACTION_EXIT) err = save_battery();
     if (err != ESP_OK) {
         snprintf(menu_notice, sizeof(menu_notice), "%s", save_error_text(err));
         printf("SAVE ERROR: %s\n", esp_err_to_name(err)); render_options(); return;
     }
-    if (action == ACTION_EXIT || action == ACTION_SAVE_EXIT) {
+    if (action == ACTION_EXIT) {
         printf("EXITING TO LIBRARY; progress committed.\n"); esp_restart();
     }
-    snprintf(menu_notice, sizeof(menu_notice), "%s", action == ACTION_LOAD ? "STATE LOADED / RESUME WHEN READY" :
-        action == ACTION_DELETE ? "STATE DELETED / CARTRIDGE SAVE KEPT" : "STATE SAVED / RESUME WHEN READY");
+    snprintf(menu_notice, sizeof(menu_notice), "%s", action == ACTION_LOAD ? "STATE LOADED / RESUME WHEN READY" : "STATE SAVED / RESUME WHEN READY");
     render_options();
 }
 
@@ -293,6 +285,8 @@ static size_t read_rom_padded(void *buffer, size_t length, FILE *fp)
 
 static void run(void *arg)
 {
+    (void)arg;
+    bool load_state_on_start = boot_load_state;
     int16_t *audio;
     uint16_t *screen = heap_caps_malloc(GBA_SCREEN_WIDTH * (GBA_SCREEN_HEIGHT + 1) * 2, MALLOC_CAP_SPIRAM);
     gbsp_memory = heap_caps_calloc(1, sizeof(*gbsp_memory), MALLOC_CAP_SPIRAM);
@@ -347,6 +341,18 @@ static void run(void *arg)
         gamepak_return_block();
     }
     battery_crc = esp_rom_crc32_le(0, gamepak_backup, sizeof(gamepak_backup));
+    if (load_state_on_start) {
+        uint8_t *snapshot = gamepak_borrow_block();
+        if (!snapshot) startup_failed("No cache scratch for requested saved state");
+        esp_err_t loaded = progress_get(game_key, PROGRESS_STATE, SNAPSHOT_SCHEMA, snapshot, SNAPSHOT_SIZE);
+        if (loaded == ESP_OK) loaded = apply_snapshot(snapshot, screen);
+        gamepak_return_block();
+        if (loaded != ESP_OK) {
+            ESP_LOGE("saves", "Requested state could not be loaded: %s", esp_err_to_name(loaded));
+            startup_failed("Requested saved state is unavailable or incompatible");
+        }
+        battery_crc = esp_rom_crc32_le(0, gamepak_backup, sizeof(gamepak_backup));
+    }
     printf("GAME READY: menu + Enter opens options; save/load/exit available; press start/a for input.\n");
     if (display_start_async() != ESP_OK) {
         ESP_LOGW("emulator", "No memory for background display; using synchronous fullscreen");
@@ -418,8 +424,9 @@ static void run(void *arg)
     }
 }
 
-esp_err_t emulator_start(void)
+esp_err_t emulator_start(bool load_state_on_start)
 {
+    boot_load_state = load_state_on_start;
     return xTaskCreatePinnedToCore(run, "gbajit", APP_EMULATOR_STACK_SIZE,
                                    NULL, APP_EMULATOR_PRIORITY, NULL,
                                    APP_EMULATOR_CORE) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;

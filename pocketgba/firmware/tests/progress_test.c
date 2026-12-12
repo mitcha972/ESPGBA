@@ -1,6 +1,9 @@
 #include "../main/progress.c"
 #define CHECK(x) do { if (!(x)) return __LINE__; } while (0)
 int test_errno;
+SemaphoreHandle_t xSemaphoreCreateMutex(void) { return 1; }
+int xSemaphoreTake(SemaphoreHandle_t handle, unsigned ticks) { return 1; }
+int xSemaphoreGive(SemaphoreHandle_t handle) { return 1; }
 static esp_partition_t fake_partition;
 static uint8_t flash[0x400000], source[640 * 1024], output[640 * 1024];
 static save_directory_t disk, staged;

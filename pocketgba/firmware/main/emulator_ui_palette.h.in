@@ -1,0 +1,19 @@
+#pragma once
+
+#include <stdint.h>
+
+/* Convert 24-bit RGB colors into the LCD's 16-bit RGB565 format. */
+#define EMULATOR_UI_RGB565(rgb) ((uint16_t)( \
+    ((((uint32_t)(rgb)) & 0xF80000u) >> 8) | \
+    ((((uint32_t)(rgb)) & 0x00FC00u) >> 5) | \
+    ((((uint32_t)(rgb)) & 0x0000F8u) >> 3)))
+
+/* Generated from emulator_ui_palette.json. Edit the JSON palette instead. */
+#define EMULATOR_UI_BACKGROUND EMULATOR_UI_RGB565(0x@EMULATOR_UI_BACKGROUND_HEX@u)
+#define EMULATOR_UI_PANEL      EMULATOR_UI_RGB565(0x@EMULATOR_UI_PANEL_HEX@u)
+#define EMULATOR_UI_MUTED      EMULATOR_UI_RGB565(0x@EMULATOR_UI_MUTED_HEX@u)
+#define EMULATOR_UI_TEXT       EMULATOR_UI_RGB565(0x@EMULATOR_UI_TEXT_HEX@u)
+#define EMULATOR_UI_ACCENT     EMULATOR_UI_RGB565(0x@EMULATOR_UI_ACCENT_HEX@u)
+#define EMULATOR_UI_SELECTED   EMULATOR_UI_RGB565(0x@EMULATOR_UI_SELECTED_HEX@u)
+#define EMULATOR_UI_DISABLED   EMULATOR_UI_RGB565(0x@EMULATOR_UI_DISABLED_HEX@u)
+#define EMULATOR_UI_WARNING    EMULATOR_UI_RGB565(0x@EMULATOR_UI_WARNING_HEX@u)

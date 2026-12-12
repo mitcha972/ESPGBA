@@ -16,22 +16,24 @@ another serial tool. The ILI9488 package version is pinned by
 The firmware uses an ESP32-S3 N16R8 with a 480 × 320 ILI9488 display. It starts
 in the game library, connects to a configured home Wi-Fi network, and offers a
 local library page. First-time network setup uses the console's setup access
-point. Gameplay disables Wi-Fi; Save and Exit returns to the library.
+point. Gameplay disables Wi-Fi; Exit to Library returns to the library.
 
 ## Controls and saves
 
-The LCD's physical controls navigate the library and game options. A launches
-the selected title; Center/Options opens settings. In a game, open Options to
-resume, save, load, save and exit, exit to the library, or delete that game's
-snapshot. State loading is explicit. ROM saves are identified by game CRC and
-length rather than library slot.
+The LCD library has Games and Saves tabs; Select switches tabs. A launches the
+selected game immediately, or loads the selected state in Saves. Start opens
+the selected file's options: Play/Delete for games and Load Save/Delete Save
+for saved states. Both delete actions require confirmation. In a game, the
+existing Options menu still handles resume, save, load, or exit to the library.
+ROM saves are identified by game CRC and length rather than library slot.
 
 The optional serial console runs at 115200 baud. In the library, `w`/`s` +
-Enter moves selection, empty Enter launches, `list` displays game IDs, and
-`select N` / `delete N` select or remove one. During gameplay, `menu` + Enter
-opens options; `save`, `load`, `resume`, `saveexit`, `exit`, and `status` are
-available. `press a`, `press start`, and other `press BUTTON` commands provide
-temporary test input.
+Enter moves selection, `select` switches Games/Saves, `start` opens item
+options, and empty Enter launches a game or loads a save. `list` displays game
+IDs; `select N` highlights one, and `delete N` opens its delete confirmation.
+During gameplay, `menu` + Enter opens Options; `save`, `load`, `resume`, `exit`,
+and `status` are available. `press a`, `press start`, and other `press BUTTON`
+commands provide temporary test input.
 
 The phone page lives in `main/index.html`; its Wi-Fi setup page is
 `main/wifi.html`. See [web page changes](docs/README-web-ui.md),

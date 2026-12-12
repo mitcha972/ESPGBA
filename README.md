@@ -44,7 +44,7 @@ migration.
 On the console, the LCD library lets the physical directional controls and A
 button select a game. Options opens settings. The connected Wi-Fi network
 serves the local library page; first-time network setup uses the console's
-setup access point. Gameplay disables Wi-Fi. Save and Exit returns to the
+setup access point. Gameplay disables Wi-Fi. Exit to Library returns to the
 library.
 
 See the [firmware user guide](pocketgba/firmware/README.md) for controls and

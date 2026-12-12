@@ -7,8 +7,9 @@ static esp_partition_t fake_partition;
 static uint8_t flash[0x800000], fixture[APP_UPLOAD_CHUNK_SIZE];
 static uint8_t disk[sizeof(rom_directory_t)], nvs_pending[sizeof(rom_directory_t)];
 static size_t disk_length, pending_length;
-static bool blob_dirty, flag_dirty;
-static uint8_t disk_flag, pending_flag;
+static bool blob_dirty;
+static uint8_t disk_flag, pending_flag, disk_load_flag, pending_load_flag;
+static bool flag_dirty, load_flag_dirty;
 static bool fail_commit, fail_erase, fail_write, corrupt_write;
 static unsigned erase_count, write_count, safety_errors;
 static const esp_vfs_t *registered_vfs;
@@ -109,17 +110,23 @@ esp_err_t nvs_set_blob(nvs_handle_t handle, const char *key, const void *src, si
     if (size > sizeof(nvs_pending)) return ESP_FAIL;
     memcpy(nvs_pending, src, size); pending_length = size; blob_dirty = true; return ESP_OK;
 }
-esp_err_t nvs_get_u8(nvs_handle_t handle, const char *key, uint8_t *value) { *value = disk_flag; return ESP_OK; }
+esp_err_t nvs_get_u8(nvs_handle_t handle, const char *key, uint8_t *value)
+{
+    *value = !strcmp(key, "load_once") ? disk_load_flag : disk_flag; return ESP_OK;
+}
 esp_err_t nvs_set_u8(nvs_handle_t handle, const char *key, uint8_t value)
 {
-    pending_flag = value; flag_dirty = true; return ESP_OK;
+    if (!strcmp(key, "load_once")) { pending_load_flag = value; load_flag_dirty = true; }
+    else { pending_flag = value; flag_dirty = true; }
+    return ESP_OK;
 }
 esp_err_t nvs_commit(nvs_handle_t handle)
 {
     if (fail_commit) return ESP_FAIL;
     if (blob_dirty) { memcpy(disk, nvs_pending, pending_length); disk_length = pending_length; }
     if (flag_dirty) disk_flag = pending_flag;
-    flag_dirty = blob_dirty = false;
+    if (load_flag_dirty) disk_load_flag = pending_load_flag;
+    flag_dirty = load_flag_dirty = blob_dirty = false;
     return ESP_OK;
 }
 esp_err_t esp_vfs_register(const char *path, const esp_vfs_t *vfs, void *context)
@@ -133,7 +140,8 @@ static void reset_test(void)
     fake_partition = (esp_partition_t){.size = sizeof(flash), .address = 0x400000, .erase_size = 4096};
     disk_length = pending_length = 0; blob_dirty = flag_dirty = false;
     fail_commit = fail_write = fail_erase = corrupt_write = false;
-    disk_flag = pending_flag = 0;
+    disk_flag = pending_flag = disk_load_flag = pending_load_flag = 0;
+    flag_dirty = load_flag_dirty = false;
     erase_count = write_count = safety_errors = 0;
     registered_vfs = NULL;
     memset(&disk, 0, sizeof(disk));

@@ -17,16 +17,16 @@ void app_main(void)
     err = rom_init();
     if (err != ESP_OK) home_storage_error(err);
 
-    bool game_boot = false;
+    bool game_boot = false, load_state = false;
     /* Commit the consumed flag before any emulator allocation or ROM checks. */
-    ESP_ERROR_CHECK(rom_consume_game_boot(&game_boot));
+    ESP_ERROR_CHECK(rom_consume_game_boot_mode(&game_boot, &load_state));
     if (game_boot && rom_validate_installed() == ESP_OK) {
         ESP_LOGI("app", "GAME MODE: %s (%lu bytes)", rom_get_info()->name,
                  (unsigned long)rom_get_info()->size);
         ESP_ERROR_CHECK(rom_register_vfs());
         display_init();
         display_fill(0);
-        err = emulator_start();
+        err = emulator_start(load_state);
         if (err == ESP_OK) {
             return;
         }

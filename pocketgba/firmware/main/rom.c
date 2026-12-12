@@ -246,29 +246,44 @@ esp_err_t rom_delete(uint32_t id)
     }
     unlock(); return err;
 }
-esp_err_t rom_request_game_boot(uint32_t id)
+static esp_err_t request_game_boot(uint32_t id, bool load_state)
 {
     lock(); esp_err_t err = ESP_ERR_INVALID_STATE;
     if (!uploading && !faulted && !boot_pending && id && id <= ROM_MAX_GAMES && directory.games[id - 1].valid) {
         err = nvs_set_u8(storage, "play_once", id);
+        if (err == ESP_OK) err = nvs_set_u8(storage, "load_once", load_state ? 1 : 0);
         if (err == ESP_OK) err = nvs_commit(storage);
         if (err == ESP_OK) boot_pending = true; else faulted = true;
     }
     unlock(); return err;
 }
-esp_err_t rom_consume_game_boot(bool *requested)
+esp_err_t rom_request_game_boot(uint32_t id) { return request_game_boot(id, false); }
+esp_err_t rom_request_game_load(uint32_t id) { return request_game_boot(id, true); }
+esp_err_t rom_consume_game_boot_mode(bool *requested, bool *load_state)
 {
-    uint8_t flag = 0; *requested = false;
+    uint8_t flag = 0, load_flag = 0; *requested = false; *load_state = false;
     esp_err_t err = nvs_get_u8(storage, "play_once", &flag);
     if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
     if (err != ESP_OK) return err;
+    err = nvs_get_u8(storage, "load_once", &load_flag);
+    if (err == ESP_ERR_NVS_NOT_FOUND) load_flag = 0;
+    else if (err != ESP_OK) return err;
+    if (load_flag > 1) return ESP_ERR_INVALID_RESPONSE;
     if (flag) {
         err = nvs_set_u8(storage, "play_once", 0);
+        if (err == ESP_OK) err = nvs_set_u8(storage, "load_once", 0);
         if (err == ESP_OK) err = nvs_commit(storage);
         if (err != ESP_OK) return err;
-        if (flag <= ROM_MAX_GAMES && directory.games[flag - 1].valid) { set_active(flag - 1); *requested = true; }
+        if (flag <= ROM_MAX_GAMES && directory.games[flag - 1].valid) {
+            set_active(flag - 1); *requested = true; *load_state = load_flag != 0;
+        }
     }
     return ESP_OK;
+}
+esp_err_t rom_consume_game_boot(bool *requested)
+{
+    bool load_state;
+    return rom_consume_game_boot_mode(requested, &load_state);
 }
 /* Game-mode-only VFS: the selected extent is immutable with Wi-Fi off. */
 static int romfs_open(const char *path, int flags, int mode)

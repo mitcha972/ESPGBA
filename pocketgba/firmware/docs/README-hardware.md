@@ -41,17 +41,16 @@ be released, preventing a launch button from also pressing Start in-game.
 
 | Screen | Controls |
 | --- | --- |
-| Library | Up/Down move one entry per press; A or Start launches |
+| Library | Up/Down move; Select switches Games/Saves; A launches/loads; Start opens item options |
 | Gameplay | All ten GBA buttons; Center opens Options |
 | Options | Up/Down move; A or Start activates; B goes back/resumes; Center resumes |
-| Delete-state confirmation | Release then press A/Start again to confirm; B or Up/Down cancels |
 
 Serial commands continue to work. `press up/down/left/right/a/b/c/d/start/select`
 taps a gameplay button for eight emulated frames (enter one name, not the
 slashes). `press l` and `press r` remain aliases for C and D.
 `press options` / `press center` opens or resumes Options. In menus,
-`press up`, `press down`, `press a`, `press start`, and `press b` act like
-their physical controls. The existing `menu`, `resume`, save/load, W/S,
+`press up`, `press down`, `press a`, `press start`, `press select`, and
+`press b` act like their physical controls. The existing `menu`, `resume`, save/load, W/S,
 ANSI Up/Down, and Enter commands remain available.
 During gameplay, `keys` prints the active-low GBA KEYINPUT register and
 current serial/physical libretro masks. Send `press a` and then `keys`
@@ -153,6 +152,6 @@ Offline button tests cover mapping, bounce, holds, menu transition suppression,
 boot-held buttons, aliases and direction combinations. They cannot validate
 actual module pin order, voltages, SPI electrical behavior or switch timing
 on the board. Before flashing, verify wiring with power removed; then test
-library navigation, each game's buttons, center pause/resume and a fresh
-press for delete confirmation.
+library tab switching, item options and delete confirmations, each game's
+buttons, center pause/resume, Save State, Load State, and Exit to Library.
 

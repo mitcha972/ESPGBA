@@ -1,16 +1,16 @@
 # Wi-Fi setup and changing networks
 
 PocketGBA connects to a remembered home network while the library is open.
-The LCD Settings screen shows its current browser address. Your phone or PC
+The LCD Wi-Fi settings screen shows its current browser address. Your phone or PC
 uses the same LAN, opens that address, uploads a `.gba`, then chooses **Play**.
-Wi-Fi and HTTP shut down before gameplay; **Save and Exit** returns to the
+Wi-Fi and HTTP shut down before gameplay; **Exit to Library** returns to the
 library and reconnects. The game runs on the ESP, rather than streaming over Wi-Fi.
 
 ## Connect somewhere else
 
 1. In the library, click joystick Center/Options, or type `settings` + Enter
    in the 115200-baud serial monitor.
-2. Choose **Scan and Add Network**, then the desired 2.4 GHz network.
+2. Choose **Wi-Fi**, then **Scan and Add Network**, then the desired 2.4 GHz network.
    **Enter Network Manually** also supports a hidden SSID.
 3. Enter the password with the on-screen keyboard. Up/Down/Left/Right move
    the highlight; A selects a character or action. Choose **abc**, **ABC**,
@@ -80,7 +80,7 @@ translation caches. See the agent handoff for the cache mitigation and limits.
 ## Saved files and implementation
 
 Each saved game row offers **Save file**. It downloads a verified `.pgstate`
-snapshot after Save State/Save and Exit. Downloading does not modify device
+snapshot after Save State. Downloading does not modify device
 progress. Loading on the ESP uses Options → Load State → Resume; file import
 is not implemented. The export has a 32-byte little-endian header followed by
 the snapshot: magic `PGST`, format version 1, ROM CRC32, ROM length, snapshot

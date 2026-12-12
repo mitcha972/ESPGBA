@@ -23,7 +23,9 @@ esp_err_t rom_upload_write(const void *data, size_t size);
 esp_err_t rom_upload_finish(void);
 void rom_upload_abort(void);
 esp_err_t rom_request_game_boot(uint32_t id);
+esp_err_t rom_request_game_load(uint32_t id);
 esp_err_t rom_consume_game_boot(bool *requested);
+esp_err_t rom_consume_game_boot_mode(bool *requested, bool *load_state);
 /* Selected game only, after reboot with Wi-Fi disabled. */
 const rom_info_t *rom_get_info(void);
 esp_err_t rom_validate_installed(void);

@@ -4,6 +4,23 @@ This guide explains the firmware running on the board: startup, the LCD
 library/options menus, gpSP emulation, display transfers, serial controls,
 and saved progress. The phone page has a separate [web UI guide](README-web-ui.md).
 
+The shared ESP and preview palette is
+[`main/emulator_ui_palette.json`](../main/emulator_ui_palette.json). Edit its
+`#RRGGBB` values. The preview server reads that file directly, and CMake
+generates the ESP's RGB565 header from it during firmware configuration.
+
+To preview the console library, in-game Options, and Wi-Fi settings with the
+shared palette, start the server from the firmware folder:
+
+```powershell
+node docs/ui-preview-server.cjs
+```
+
+Open the localhost address printed by Node and refresh after changing a color.
+Stop the server with Ctrl+C. It only listens on your computer. Gameplay and
+Wi-Fi networks shown in the preview are samples, not a running ROM or live
+network connection.
+
 Paths below are relative to **`pocketgba/firmware/`** unless marked as repository
 paths. For build/setup and everyday use, start with the
 [user guide](../../../README.md) or [application guide](../README.md).
@@ -25,7 +42,7 @@ flowchart TD
     Game --> Loop[gpSP frames and asynchronous LCD updates]
     Loop -->|menu| Paused[Paused options: save, load, resume]
     Paused -->|resume| Loop
-    Paused -->|exit or saveexit: restart| Boot
+    Paused -->|exit: restart| Boot
 ```
 
 The request is consumed before startup. A later reset therefore returns home
@@ -34,8 +51,9 @@ to home; startup allocation/load failures restart with the request already consu
 
 ## Wi-Fi settings and exported saves
 
-Library Center/Options opens network Settings. Saved profiles, scans and the
-three-page QWERTY keyboard are documented in the [Wi-Fi guide](README-wifi.md).
+Library Center/Options opens the Settings hub. Choose Wi-Fi to manage saved
+profiles, scans and the three-page QWERTY keyboard, as documented in the
+[Wi-Fi guide](README-wifi.md). Audio is a placeholder for future controls.
 Passwords start visible. Wi-Fi remains off in gameplay; browser Play requests
 use the same one-shot boot path as console launch. Home HTTP exports verified
 current snapshots as `.pgstate` files; imports are not implemented. Home HTTP
@@ -116,10 +134,12 @@ inputs with internal pull-ups and 20 ms debounce. Four joystick directions
 and independent A/B/C/D/Start/Select map to the ten GBA buttons (C=L, D=R).
 Joystick Center opens/resumes Options. Menus use press edges with no hold
 repeat; controls held across boot/pause/resume must be released before acting.
-The options loop blocks held controls after each action so a slow save or a
-delete confirmation cannot consume a held confirm a second time. B cancels
-pending delete confirmation before acting as Resume. Home uses A/Start to
-launch and Up/Down to move. Serial `press c/d/options/center` uses the same
+The options loop blocks held controls after each action so a slow save cannot
+consume a held confirm a second time. At home, Up/Down moves, Select switches
+the Games/Saves tabs, A launches or loads, and Start opens item options. Game
+options are Play/Delete; saved-state options are Load Save/Delete Save. Both
+delete actions ask for confirmation. Serial
+`press c/d/options/center` uses the same
 mapping; the old `press l/r` commands remain valid. See the
 [hardware guide](README-hardware.md) for pin assignments and power prerequisites.
 
@@ -180,7 +200,7 @@ The 4 MiB save partition is shared, so 16 game slots do not imply room for
 | LCD library colors, wording, spacing, visible rows | `home.c:render()` | Selection paging and text width on a real display |
 | Shared LCD font or rectangle drawing | `ui.c` | Both home and options menus; supported glyphs |
 | Options appearance | `emulator.c:render_options()` | Borrowed canvas bounds and pause/display ownership |
-| Add/reorder an options action | `menu_items[]`, `menu_action_t`, `apply_action()` | The six-entry choice mapping, `% 6`, up-step `5`, delete index `5`, layout, serial commands, tests |
+| Add/reorder an options action | `menu_items[]`, `menu_action_t`, `apply_action()` | The four-entry choice mapping, `% 4`, up-step `3`, layout, serial commands, tests |
 | Add a serial command | `home.c:command()` or `game_command()` | Parser limits; preserve reject-on-overflow behavior |
 | Change physical controls | `buttons.c`, `buttons.h`, GPIO macros in `config.h` | Home/options mappings, transition suppression, `--suite buttons`, reserved peripheral pins and hardware wiring guide |
 | Change LCD pins | `LCD_*` macros in `config.h` | Wiring and `display.c:init_panel()` |
@@ -193,7 +213,7 @@ The 4 MiB save partition is shared, so 16 game slots do not imply room for
 | Add a new C source file | `main/CMakeLists.txt` | Headers, component dependencies, relevant tests |
 
 For example, recoloring the console library only needs `home.c`; recoloring
-the phone page needs `main/index.html`. Adding a seventh options item needs
+the phone page needs `main/index.html`. Adding another options item needs
 the action mappings and navigation constants updated as well as its label.
 
 Increasing ROM slots changes the NVS directory structure. Changing flash
