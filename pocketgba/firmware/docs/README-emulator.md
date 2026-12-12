@@ -72,7 +72,7 @@ PSRAM translation caches, initializes the ROM cache and core, restores
 cartridge RAM, then starts the optional background LCD task on **core 1**.
 
 Each running iteration polls serial input, handles a menu action, updates
-GBA input, executes translated CPU work, drains generated audio, and offers
+GBA input, executes translated CPU work, sends generated audio to the I2S output task, and offers
 a frame to the display. `APP_EMULATOR_FRAME_US` is **16743 µs**, roughly the
 GBA video period. Missed pacing deadlines do not accumulate an unlimited queue.
 

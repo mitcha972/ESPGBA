@@ -86,7 +86,7 @@ and discarded. The game library still uses internal flash.
 | MAX98357A LRC / LRCLK / WS | GPIO42 | Reserved |
 | MAX98357A DIN | GPIO47 | Reserved |
 | MAX98357A GAIN | Leave open initially | Check the actual breakout; default gain |
-| MAX98357A SD / SD_MODE | GND while audio is unimplemented | Hardware shutdown; revisit for audio driver |
+| MAX98357A SD / SD_MODE | 3.3 V to enable audio | Do not ground; LOW shuts the amplifier down |
 | Every peripheral GND | Common system GND | Required |
 
 Add 10 kOhm pull-ups from touch CS and SD CS to **3.3 V** so they remain

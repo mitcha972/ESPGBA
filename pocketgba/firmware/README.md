@@ -61,6 +61,7 @@ These optional checks are not linked into the firmware image.
 ## Limitations
 
 Physical buttons are implemented, but the user's switches are not wired yet.
-The core produces audio samples which the frontend currently discards. SD and
-touch drivers are not implemented. Emulator frame rate and LCD refresh rate
+The emulator sends GBA audio samples to the MAX98357A over I2S. Connect the
+amplifier SD/SD_MODE pin to 3.3 V to enable it; grounding that pin shuts audio
+off. SD and touch drivers are not implemented. Emulator frame rate and LCD refresh rate
 can differ substantially; the serial FPS log reports them separately.

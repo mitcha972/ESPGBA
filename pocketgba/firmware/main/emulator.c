@@ -10,6 +10,7 @@
 #include "freertos/task.h"
 #include "common.h"
 #include "sound.h"
+#include "audio_output.h"
 #include "gba_memory.h"
 #include "libretro.h"
 #include "config.h"
@@ -321,6 +322,7 @@ static void run(void *arg)
     }
     gamepak_fread = read_rom_padded;
     init_sound();
+    audio_output_init();
     memset(gamepak_backup, 0xff, sizeof(gamepak_backup));
     if (load_gamepak(NULL, "/rom/game.gba", FEAT_DISABLE, FEAT_DISABLE, SERIAL_MODE_DISABLED) != 0) {
         startup_failed("ROM load failed");
@@ -374,8 +376,9 @@ static void run(void *arg)
         rumble_frame_reset();
         clear_gamepak_stickybits();
         execute_arm_translate(execute_cycles);
-        /* The core still synthesizes audio; drain it without output or hashing. */
-        sound_read_samples(audio, 2048);
+        memset(audio, 0, 2 * 2048 * sizeof(*audio));
+        size_t audio_frames = sound_read_samples(audio, 2048);
+        audio_output_submit(audio, audio_frames);
         if (frame == 0) {
             display_draw_frame(screen);
         }
@@ -389,10 +392,14 @@ static void run(void *arg)
             display_get_stats(&current_display);
             uint32_t displayed_frames = current_display.frames - last_display.frames;
             uint64_t lcd_time = current_display.transfer_us - last_display.transfer_us;
-            ESP_LOGI("emulator", "FPS emulated=%.2f displayed=%.2f lcd_ms=%.2f frames=%llu internal_free=%u psram_free=%u",
+            uint64_t audio_played, audio_dropped;
+            audio_output_get_stats(&audio_played, &audio_dropped);
+            ESP_LOGI("emulator", "FPS emulated=%.2f displayed=%.2f lcd_ms=%.2f frames=%llu audio_frames=%llu audio_dropped=%llu internal_free=%u psram_free=%u",
                      measured_frames / seconds, displayed_frames / seconds,
                      displayed_frames ? lcd_time / (1000.0 * displayed_frames) : 0.0,
                      (unsigned long long)total_frames,
+                     (unsigned long long)audio_played,
+                     (unsigned long long)audio_dropped,
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
             measured_frames = 0;
