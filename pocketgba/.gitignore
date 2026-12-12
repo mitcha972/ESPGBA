@@ -1,0 +1,17 @@
+# ESP-IDF outputs and downloaded components
+build*/
+managed_components/
+sdkconfig
+sdkconfig.old
+
+# Local Python and editor caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+Thumbs.db
+
+# Local games, saves, and QEMU images
+*.gba
+*.state
+*.sram

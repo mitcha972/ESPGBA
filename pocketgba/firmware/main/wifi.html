@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PocketGBA Wi-Fi</title>
+<style>
+:root{font:16px/1.5 system-ui,sans-serif;color:#282335;background:#f5f2fa}*{box-sizing:border-box}body{margin:0}main{max-width:680px;margin:auto;padding:24px}h1{margin:20px 0 8px;font-size:32px}h2{font-size:19px;margin-top:0}section{background:white;border:1px solid #e2dbe9;border-radius:16px;padding:20px;margin:20px 0}label{display:block;margin-top:12px}input:not([type=checkbox]){display:block;width:100%;padding:10px;border:1px solid #bcb1cb;border-radius:8px;font:inherit}button{font:inherit;background:#7652d7;color:white;border:0;padding:10px 14px;border-radius:8px;cursor:pointer;margin:6px 4px 0 0}button:disabled{opacity:.45;cursor:wait}.secondary{background:#eee8f7;color:#49395e}small,.muted{color:#71677c}a{color:#6744a8}#message{min-height:24px;color:#614582}.row{padding:9px 0;border-bottom:1px solid #eee;overflow-wrap:anywhere}.row span{display:block}.error{color:#b73549!important}:focus-visible{outline:3px solid #b19bdc;outline-offset:3px}
+</style></head><body><main>
+<a href="/">PocketGBA · Game library</a><h1>Wi-Fi settings</h1>
+<p>Connect PocketGBA to a <strong>2.4 GHz</strong> network. Wi-Fi turns off during gameplay.</p>
+<section><h2>Connection</h2><p id="connection">Reading status…</p><p id="notice" class="muted"></p><p id="address"></p><button id="setup" class="secondary">Use setup hotspot</button></section>
+<section><h2>Nearby networks</h2><button id="scan">Scan 2.4 GHz networks</button><div id="networks"></div></section>
+<section><h2>Add a network</h2><form id="join">
+<label for="ssid">Network name</label><input id="ssid" name="ssid" maxlength="32" autocomplete="off" required>
+<label for="password">Password</label><input id="password" name="password" type="text" maxlength="63" autocomplete="off">
+<label><input id="show" type="checkbox" checked> Show password</label><small>8–63 characters, or leave empty for an open network. Hotel sign-in pages and enterprise logins are not supported.</small><br>
+<button id="connect" type="submit">Connect and remember</button></form><p id="message" role="status" aria-live="polite"></p>
+<small>The network is remembered only after a successful connection. If it fails, the setup hotspot remains available and existing networks are kept.</small></section>
+<section><h2>Saved networks</h2><p class="muted">Up to four. The last successful choice is preferred next time.</p><div id="saved"></div></section>
+<p class="muted">When connected through the setup hotspot, PocketGBA closes it shortly after joining your network. Rejoin that network on your phone and open the address shown on the console.</p>
+</main><script>
+'use strict';
+const el=id=>document.getElementById(id);
+let busy=false,requesting=false;
+function say(text,error=false){el('message').textContent=text;el('message').className=error?'error':'';}
+async function action(body){
+  if(requesting||(busy&&body.action!=='setup'))return;
+  requesting=true; controls();
+  try{
+    const response=await fetch('/api/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const text=await response.text();if(!response.ok)throw new Error(text);
+    say('Request accepted. Watch the connection status and console address.');
+    if(body.action==='connect')el('password').value='';
+    await refresh();
+  }catch(error){say(error.message,true);}finally{requesting=false;controls();}
+}
+function controls(){el('connect').disabled=busy||requesting;el('scan').disabled=busy||requesting;el('setup').disabled=requesting;}
+async function refresh(){
+  const response=await fetch('/api/wifi',{cache:'no-store'});if(!response.ok)throw new Error(await response.text());
+  const data=await response.json();busy=!!data.busy;controls();
+  el('connection').textContent=data.connected?'Connected to '+data.ssid:data.busy?'Working…':'Setup hotspot: GBA-Emulator';
+  el('notice').textContent=data.notice;
+  el('address').replaceChildren();
+  if(data.ip){const link=document.createElement('a');link.href='http://'+data.ip+'/';link.textContent='Game library: http://'+data.ip;el('address').append(link);}
+  el('networks').replaceChildren();
+  for(const network of data.networks){
+    const row=document.createElement('div');row.className='row';
+    const label=document.createElement('span');label.textContent=network.ssid+' · '+network.rssi+' dBm'+(network.open?' · open':'');
+    const choose=document.createElement('button');choose.className='secondary';choose.textContent=network.supported?'Choose':'Unsupported';choose.disabled=!network.supported||busy;
+    choose.addEventListener('click',()=>{el('ssid').value=network.ssid;el('password').value='';el('password').focus();});row.append(label,choose);el('networks').append(row);
+  }
+  el('saved').replaceChildren();
+  for(const [index,name] of data.profiles.entries()){
+    const row=document.createElement('div');row.className='row';const label=document.createElement('span');label.textContent=name+(index===0?' · preferred':'');
+    const connect=document.createElement('button');connect.textContent='Connect';connect.disabled=busy;connect.addEventListener('click',()=>action({action:'saved',index:index+1}));
+    const forget=document.createElement('button');forget.textContent='Forget';forget.className='secondary';forget.disabled=busy;
+    forget.addEventListener('click',()=>{if(confirm('Forget '+name+'? Games and saves stay on the console.'))action({action:'forget',index:index+1});});
+    row.append(label,connect,forget);el('saved').append(row);
+  }
+}
+el('show').addEventListener('change',()=>{el('password').type=el('show').checked?'text':'password';});
+el('scan').addEventListener('click',()=>action({action:'scan'}));el('setup').addEventListener('click',()=>action({action:'setup'}));
+el('join').addEventListener('submit',event=>{
+  event.preventDefault();const ssid=el('ssid').value,password=el('password').value;
+  if(new TextEncoder().encode(ssid).length<1||new TextEncoder().encode(ssid).length>32||/[\x00-\x1f\x7f]/.test(ssid)){say('Network name must be 1–32 bytes.',true);return;}
+  if(password.length>63||(password.length>0&&password.length<8)||/[^\x20-\x7e]/.test(password)){say('Use 8–63 printable characters, or leave empty for an open network.',true);return;}
+  action({action:'connect',ssid,password});
+});
+refresh().catch(error=>say(error.message,true));setInterval(()=>{if(!requesting)refresh().catch(()=>say('Connection changed. Check the address on the console and rejoin its network.',true));},1500);
+</script></body></html>
